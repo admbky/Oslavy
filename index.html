@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="sk"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Oslavy – narodeniny a meniny</title>
+<meta name="description" content="Narodeniny a meniny vašich blízkych zoradené od najbližších.">
+<link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png"><link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-title" content="Oslavy">
+<meta name="claude:search" content="Appka na narodeniny a meniny. Zapíšete ľudí, vidíte ich zoradených od najbližšej oslavy, filtrujete a stiahnete kalendár s upozorneniami. Birthday and name day tracker.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0fb;--card:#fff;--ink:#1c2250;--mut:#626891;--b:#c92a62;--m:#0b7a70;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#12152e;--card:#1e2246;--ink:#eef0ff;--mut:#a5aad0;--b:#ff7ba6;--m:#52d1c2}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#12152e;--card:#1e2246;--ink:#eef0ff;--mut:#a5aad0;--b:#ff7ba6;--m:#52d1c2}
+*{box-sizing:inherit}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:20px 16px 40px}
+h1,h2,.num{font-family:"Bricolage Grotesque",system-ui,sans-serif;margin:0}
+h1{font-size:2rem;margin-bottom:12px}
+nav{display:flex;gap:6px;margin-bottom:14px}
+button,input{font:inherit;color:inherit;border-radius:12px;border:2px solid transparent;background:var(--card);padding:10px 12px}
+button{cursor:pointer;font-weight:600}
+nav button{flex:1;padding:9px 4px}nav button[aria-pressed=true],.main{background:var(--ink);color:var(--bg)}
+.row{display:flex;width:100%;text-align:left;align-items:center;gap:12px;margin-bottom:8px;border-left:8px solid var(--c)}
+.date{width:52px;text-align:center;flex:none}.date b{display:block;font-size:1.4rem;color:var(--c)}
+.who{flex:1;min-width:0;overflow-wrap:anywhere}.who small{display:block;color:var(--mut);font-weight:400}
+.when{color:var(--mut);font-size:.9rem;text-align:right}
+.first{background:var(--c);color:var(--bg);border-radius:22px;padding:20px;margin-bottom:14px;display:block;width:100%;text-align:left}
+.first .num{display:block;font-size:3.4rem;line-height:1.05}.first h2{font-size:1.5rem;overflow-wrap:anywhere}
+form{background:var(--card);border-radius:18px;padding:14px;margin:14px 0;display:grid;gap:10px}
+form input{width:100%;background:var(--bg)}label{font-weight:600;display:grid;gap:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.wide{width:100%;margin-top:8px}
+p{color:var(--mut)}#msg{color:var(--b);min-height:1.4em;margin:0}[hidden]{display:none!important}
+#splash{position:fixed;inset:0;z-index:20;background:var(--bg);display:grid;place-content:center;justify-items:center;gap:16px;animation:bye .4s 1.8s forwards}
+#splash span{font-size:5rem;animation:hop .6s infinite alternate}
+.bar{width:220px;height:18px;border-radius:99px;background:var(--card);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:99px;background:repeating-linear-gradient(45deg,var(--b) 0 10px,var(--m) 10px 20px);animation:fill 1.7s ease-in-out both}
+@keyframes fill{from{width:0}to{width:100%}}@keyframes hop{to{transform:translateY(-14px)}}@keyframes bye{to{opacity:0;visibility:hidden}}
+@media(prefers-reduced-motion:reduce){#splash span{animation:none}}
+</style></head><body><div id="splash" aria-hidden="true"><span>🎂</span><h1>Oslavy</h1><div class="bar"><i></i></div></div><main>
+<h1>Oslavy</h1>
+<nav id="nav"><button data-f="all" aria-pressed="true">Všetko</button><button data-f="b" aria-pressed="false">Narodeniny</button><button data-f="m" aria-pressed="false">Meniny</button></nav>
+<div id="list"><p>Načítavam…</p></div>
+<button class="main wide" id="add" disabled>Pridať človeka</button>
+<form id="f" hidden novalidate>
+<label>Meno<input id="n" maxlength="60" autocomplete="off"></label>
+<label>Narodeniny – napíšte len čísla: deň, mesiac, rok<input id="b" placeholder="24051990" inputmode="numeric"></label>
+<label>Meniny – len čísla: deň, mesiac<input id="m" placeholder="2906" inputmode="numeric"></label>
+<div class="acts"><button class="main">Uložiť</button><button type="button" id="cancel">Zrušiť</button><button type="button" id="del">Vymazať</button></div>
+</form>
+<p id="msg" role="status"></p>
+<button class="wide" id="ics" hidden>Stiahnuť upozornenia do kalendára</button>
+<p id="hint" hidden>Súbor otvorte v mobile a pridajte do kalendára. Pripomenie sa o 9:00 v deň oslavy. Po pridaní ľudí ho stiahnite znova.</p>
+</main><script>
+const $=id=>document.getElementById(id);
+let people=[],filter="all",editing=null,col=null,dl=null,sure=false;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const pad=n=>String(n).padStart(2,"0");
+function parse(s){s=s.trim();if(!s)return null;
+ const r=s.match(/^(\d{1,2})[.,\/ ]\s*(\d{1,2})[.,]?\s*(\d{4})?$/);if(!r)return false;
+ const d=+r[1],mo=+r[2],y=r[3]?+r[3]:null,t=new Date(y||2000,mo-1,d);
+ return t.getMonth()===mo-1&&t.getDate()===d&&(!y||(y>1900&&t<=new Date()))?{d,mo,y}:false}
+function next(e){const now=new Date(),today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+ const on=y=>new Date(y,e.mo-1,Math.min(e.d,new Date(y,e.mo,0).getDate()));
+ let t=on(today.getFullYear());if(t<today)t=on(today.getFullYear()+1);
+ return{t,days:Math.round((t-today)/864e5)}}
+function events(){const out=[];for(const p of people)for(const k of["b","m"]){const e=parse(p[k]||"");if(e)out.push({p,k,...e,...next(e)})}
+ return out.sort((a,b)=>a.days-b.days||a.p.n.localeCompare(b.p.n,"sk"))}
+const when=d=>d===0?"dnes":d===1?"zajtra":"o "+d+(d<5?" dni":" dní");
+const what=e=>e.k==="m"?"meniny":e.y?(e.t.getFullYear()-e.y)+". narodeniny":"narodeniny";
+function render(){const ev=events().filter(e=>filter==="all"||e.k===filter);
+ $("list").innerHTML=ev.length?ev.map((e,i)=>{const c=`style="--c:var(--${e.k})" data-id="${esc(e.p.id)}"`;
+  return i===0?`<button class="first" ${c}><span class="num">${when(e.days)}</span><h2>${esc(e.p.n)}</h2>${what(e)}, ${e.t.getDate()}.${e.t.getMonth()+1}.</button>`
+  :`<button class="row" ${c}><span class="date"><b>${e.t.getDate()}.</b>${e.t.getMonth()+1}.</span><span class="who">${esc(e.p.n)}<small>${what(e)}</small></span><span class="when">${when(e.days)}</span></button>`}).join("")
+  :"<p>Zatiaľ tu nikto nie je. Pridajte prvého človeka.</p>";
+ const has=dl&&events().length>0;$("ics").hidden=$("hint").hidden=!has}
+function open(p){editing=p;sure=false;$("f").hidden=false;$("add").hidden=true;$("msg").textContent="";
+ $("n").value=p?p.n:"";
+ for(const k of["b","m"]){const e=p&&parse(p[k]||"");$(k).value=e?pad(e.d)+"."+pad(e.mo)+(e.y?"."+e.y:""):""}
+ $("del").hidden=!p;$("del").textContent="Vymazať";$("f").scrollIntoView();$("n").focus()}
+function close(){$("f").hidden=true;$("add").hidden=false}
+function local(){try{localStorage.setItem("oslavy",JSON.stringify(people))}catch(e){$("msg").textContent="Toto zariadenie údaje neuloží."}}
+async function save(p,remove){
+ if(col){const r=col.doc(p.id);remove?await r.delete():await r.set({n:p.n,b:p.b,m:p.m})}
+ people=people.filter(x=>x.id!==p.id);if(!remove)people.push(p);if(!col)local();render()}
+$("nav").onclick=e=>{const f=e.target.dataset.f;if(!f)return;filter=f;for(const b of $("nav").children)b.setAttribute("aria-pressed",b.dataset.f===f);render()};
+$("list").onclick=e=>{const b=e.target.closest("[data-id]");if(b)open(people.find(p=>p.id===b.dataset.id))};
+for(const k of["b","m"])$(k).oninput=e=>{const v=e.target.value.replace(/\D/g,"").slice(0,k==="b"?8:4);
+ e.target.value=[v.slice(0,2),v.slice(2,4),v.slice(4)].filter(Boolean).join(".")};
+$("add").onclick=()=>open(null);$("cancel").onclick=close;
+$("f").onsubmit=async ev=>{ev.preventDefault();
+ const p={id:editing?editing.id:"p"+Date.now()+Math.floor(Math.random()*1e4),n:$("n").value.trim(),b:$("b").value.trim(),m:$("m").value.trim()};
+ const b=parse(p.b),m=parse(p.m);
+ if(!p.n||(!p.b&&!p.m)){$("msg").textContent="Zadajte meno a aspoň jeden dátum.";return}
+ if(b===false||m===false){$("msg").textContent="Dátum napíšte číslami, napríklad 2405 alebo 24051990.";return}
+ try{await save(p);close();$("msg").textContent=""}catch(e){$("msg").textContent="Nepodarilo sa uložiť. Skúste znova."}};
+$("del").onclick=async()=>{if(!sure){sure=true;$("del").textContent="Naozaj vymazať?";return}
+ try{await save(editing,true);close()}catch(e){$("msg").textContent="Nepodarilo sa vymazať. Skúste znova."}};
+$("ics").onclick=async()=>{const t=s=>s.replace(/([\\;,])/g,"\\$1");
+ const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,"");
+ const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Oslavy//SK"];
+ for(const e of events()){const d=new Date(e.t),x=f=>f.getFullYear()+pad(f.getMonth()+1)+pad(f.getDate());
+  const title=(e.k==="b"?"🎂 "+e.p.n+" má narodeniny":"🎉 "+e.p.n+" má meniny")+" – napíš mu/jej!";
+  L.push("BEGIN:VEVENT","UID:"+e.p.id+e.k+"@oslavy","DTSTAMP:"+stamp,"DTSTART;VALUE=DATE:"+x(d),
+  "RRULE:FREQ=YEARLY"+(e.mo===2&&e.d===29?";BYMONTH=2;BYMONTHDAY=-1":""),"SUMMARY:"+t(title),
+  "BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+t(title),"TRIGGER:PT9H","END:VALARM","END:VEVENT")}
+ L.push("END:VCALENDAR");
+ try{await dl.save({filename:"oslavy.ics",data:L.join("\r\n")+"\r\n"})}catch(e){if(e.code!=="declined")$("msg").textContent="Súbor sa tu nedá stiahnuť. Otvorte appku v prehliadači."}};
+(async()=>{const c=window.claude;
+ if(!c)dl={save:async({filename,data})=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data],{type:"text/calendar"}));a.download=filename;a.click()}};
+ if(c){dl=await c.use("downloads");const db=await c.use("db"),user=await c.use("user");
+  const id=db&&user?await user.id():null;
+  if(id){col=db.collection("data/users/"+id);
+   col.onSnapshot(s=>{people=s.docs.map(d=>({id:d.id,...d.data()}));$("add").disabled=false;render()},
+   ()=>{$("msg").textContent="Údaje sa nepodarilo načítať. Obnovte stránku."});return}}
+ try{people=JSON.parse(localStorage.getItem("oslavy"))||[]}catch(e){}
+ $("add").disabled=false;render()})();
+</script></body></html>
